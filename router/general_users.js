@@ -6,7 +6,6 @@ const pool = require("../db.js");
 
 const bcrypt = require("bcrypt");
 
-
 const generalUsers = express.Router();
 
 //Debug tool
@@ -49,6 +48,15 @@ generalUsers.post("/register", async (req, res) => {
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ message: "Internal server error" });
+    }
+});
+
+generalUsers.get("/books", async (req, res) => {
+    try {
+      const [rows] = await pool.query("select * from books;");
+      res.json({rows});
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
     }
 });
   

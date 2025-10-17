@@ -12,32 +12,39 @@ const generalUsersRoutes = require('./router/general_users.js').general;
 const app = express();
 app.use(express.json());
 
+// 🔹 Configuración de sesión
 app.use(
-  "/auth",
-  session({ secret: "fingerprint_auth", resave: true, saveUninitialized: true })
+  session({ 
+    secret: process.env.SESSION_SECRET || "fingerprint_auth", 
+    resave: true, 
+    saveUninitialized: true 
+  })
 );
 
-app.use("/auth/*", function auth(req, res, next) {
+// 🔹 Middleware de autenticación JWT (solo para rutas protegidas)
+function authMiddleware(req, res, next) {
   if (req.session.authorization) {
-    let token = req.session.authorization["accessToken"];
-    jwt.verify(token, "access", (err, user) => {
-      if (!err) {
-        req.user = user;
-        next();
-      } else {
-        return res.status(403).json({ message: "User not authenticated!" });
-      }
+    const token = req.session.authorization.accessToken;
+    jwt.verify(token, process.env.ACCESS_TOKEN_SECRET || "access", (err, user) => {
+      if (err) return res.status(403).json({ message: "User not authenticated!" });
+      req.user = user;
+      next();
     });
   } else {
     return res.status(403).json({ message: "User not logged in!" });
   }
-});
+}
 
-app.use("/auth", authUsersRoutes);
+// 🔹 Solo aplicamos el middleware a rutas que requieren autenticación
+app.use("/auth/protected", authMiddleware);
+
+// 🔹 Rutas
+app.use("/auth", authUsersRoutes);  // login, register, etc
 app.use("/", generalUsersRoutes);
 
 const PORT = process.env.PORT || 5000;
 
+// 🔹 Conexión a MySQL
 async function main() {
   const pool = mysql.createPool({
     host: process.env.DB_HOST,
@@ -56,6 +63,9 @@ async function main() {
     console.error("Error connecting to MySQL...", err.message);
     process.exit(1);
   }
+
+  // Guardamos pool en app.locals para usarlo en routers
+  app.locals.pool = pool;
 
   app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
 }
