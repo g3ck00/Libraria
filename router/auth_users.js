@@ -1,26 +1,32 @@
-//Final tasks solved with Promise's; it is valuable doing them with Async/Await + Axios (remember: Express do not async tasks implicitly)
-//Code works great; maybe a cleaning is needed
-//Add more functionalities, and improve the existing ones
-
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const authUsers = express.Router();
-
-const pool = require("../db.js");
-
 const bcrypt = require('bcrypt');
 
-const isValid = (username)=>{ //returns boolean
-//write code to check is the username is valid
+const authUsers = express.Router();
+
+function authMiddleware(req, res, next) {
+  if (req.session.authorization) {
+    const token = req.session.authorization.accessToken;
+    jwt.verify(token, process.env.ACCESS_TOKEN_SECRET || "access", (err, user) => {
+      if (err) return res.status(403).json({ message: "User not authenticated!" });
+      req.user = user;
+      next();
+    });
+  } else {
+    return res.status(403).json({ message: "User not logged in!" });
+  }
 }
 
-authUsers.get("/all", async (req, res) => {
-    try {
-      const [rows] = await pool.query("show tables;");
-      res.json({tables: rows});
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
+const isValid = (username) => !!username && username.length >= 3;
+
+authUsers.get("/test", authMiddleware, async (req, res) => {
+  try {
+    const pool = req.app.locals.pool;
+    const [rows] = await pool.query("SHOW TABLES;");
+    res.json({ tables: rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 authUsers.post("/login", async (req, res) => {
@@ -30,39 +36,33 @@ authUsers.post("/login", async (req, res) => {
     return res.status(400).json({ message: "Username or password missing!" });
   }
 
-  try { //Find user in the table
+  try {
+    const pool = req.app.locals.pool;
     const [rows] = await pool.query("SELECT * FROM users WHERE username = ?", [username]);
-    if (rows.length === 0) {
-      return res.status(401).json({ message: "Invalid username or password!" });
-    }
+    if (rows.length === 0) return res.status(401).json({ message: "Invalid username or password!" });
 
     const user = rows[0];
+    const validPassword = await bcrypt.compare(password, user.userPassword);
+    if (!validPassword) return res.status(401).json({ message: "Invalid username or password!" });
 
-    //Compare entered pasword with the stored hash
-    const validPassword = await bcrypt.compare(password, user.password);
-    if (!validPassword) {
-      return res.status(401).json({ message: "Invalid username or password!" });
-    }
-
-    //Create JWT token
     const accessToken = jwt.sign(
       { username: user.username },
-      "access",
+      process.env.ACCESS_TOKEN_SECRET || "access",
       { expiresIn: "1h" }
     );
 
-    //Save in the session
-	req.session.authorization = { accessToken, username };
+    req.session.authorization = { accessToken, username };
 
-    res.status(200).json({ message: "Login successful!", token: accessToken });
+    res.status(200).json({ message: "Login successful!"});
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Internal server error" });
+    console.error("Login error:", err); //
+    res.status(500).json({ message: err.message });
   }
 });
 
+/*
 // Add a book review
-/*regd_users.put("/auth/review/:isbn", (req, res) => {
+regd_users.put("/auth/review/:isbn", (req, res) => {
 	
 	const storedIsbn=req.params.isbn;
 	
